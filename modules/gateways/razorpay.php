@@ -11,7 +11,7 @@ require_once __DIR__.'/razorpay/rzpordermapping.php';
 use Razorpay\Api\Api;
 use Razorpay\Api\Errors;
 
-const RAZORPAY_WHMCS_VERSION= '3.2.0';
+const RAZORPAY_WHMCS_VERSION= '3.3.0';
 const RAZORPAY_PAYMENT_ID   = 'razorpay_payment_id';
 const RAZORPAY_ORDER_ID     = 'razorpay_order_id';
 const RAZORPAY_SIGNATURE    = 'razorpay_signature';
@@ -462,10 +462,19 @@ function razorpay_link($params)
             fallbackForm.submit();
         });
     };
+    // Pages can offer another payment method when a card fails or the
+    // customer closes the widget: listen for these DOM events on document.
+    //   razorpay:payment-failed  detail {invoiceId, reason, code, description}
+    //   razorpay:dismissed       detail {invoiceId, failed}
+    var failedOnce = false;
+    function emit(name, detail) {
+        try { document.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) {}
+    }
     options.modal = {
         ondismiss: function () {
-            // Customer closed the widget themselves without completing it.
-            // Nothing failed, nothing to tell them.
+            // Customer closed the widget without completing it. Nothing to
+            // show here; the page may offer another method (event below).
+            emit('razorpay:dismissed', { invoiceId: invoiceId, failed: failedOnce });
         }
     };
 
@@ -480,8 +489,19 @@ function razorpay_link($params)
     // order.paid webhook then reconciles the invoice within seconds), so the
     // message asks the customer to check rather than assume nothing
     // happened, and never blocks a retry the way the native alert does.
+    // Bank-side refusals: the payment was not taken, so say so plainly.
+    var declined = ['card_declined', 'payment_risk_check_failed', 'authentication_failed', 'incorrect_pin',
+        'international_transaction_not_allowed', 'payment_declined', 'insufficient_funds', 'card_expired',
+        'incorrect_card_details', 'incorrect_cvv', 'incorrect_otp'];
     rzp.on('payment.failed', function (response) {
-        showNotice('We could not confirm this payment in your browser. If an amount was deducted, this invoice will show as Paid within a minute or two once we hear back from the payment provider. Please check back before trying again, or use a different browser or payment method.');
+        var err = (response && response.error) || {};
+        failedOnce = true;
+        if (declined.indexOf(err.reason) !== -1) {
+            showNotice('Your bank did not accept this card payment, so no money was taken. You can try another card, or choose a different payment method for this invoice.');
+        } else {
+            showNotice('We could not confirm this payment in your browser. If an amount was deducted, this invoice will show as Paid within a minute or two once we hear back from the payment provider. Please check back before trying again, or use a different browser or payment method.');
+        }
+        emit('razorpay:payment-failed', { invoiceId: invoiceId, reason: err.reason || '', code: err.code || '', description: err.description || '' });
     });
 
     document.getElementById('$elementId-button').addEventListener('click', function (e) {

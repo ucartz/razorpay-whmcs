@@ -2,6 +2,14 @@
 
 All notable changes to this module are documented here.
 
+## 3.3.0 (2026-12-02)
+
+### Added
+- The checkout now sends two browser events that a client area template can listen for: `razorpay:payment-failed` (with the reason, code and description from Razorpay) and `razorpay:dismissed` (when the customer closes the payment window, with whether an attempt failed). A template can use them to offer another payment method straight away.
+
+### Changed
+- When the bank refuses the card (declined, risk check, failed OTP or 3D Secure, wrong PIN, international payments not allowed and similar reasons), the notice now says plainly that no money was taken. Other failures keep the existing message.
+
 ## 3.2.0 (2026-11-15)
 
 ### Fixed
